@@ -1,0 +1,4 @@
+# Stamps each release so installed apps notice it and offer "Update"
+[build]
+  publish = "."
+  command = "sed -i \"s/__BUILD__/$COMMIT_REF/\" sw.js"
