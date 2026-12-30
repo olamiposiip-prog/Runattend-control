@@ -14,7 +14,10 @@ export function watchForUpdates(){
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(asked){asked=false;location.reload()}});
   navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(reg=>{
     if(reg.waiting&&navigator.serviceWorker.controller)offer(reg.waiting);
-    reg.addEventListener('updatefound',()=>{const w=reg.installing;w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)offer(w)})});
+    const watch=w=>{if(!w)return;const ready=()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)offer(w)};w.addEventListener('statechange',ready);ready()};
+    // the new version may already be downloading before this code starts listening
+    watch(reg.installing);
+    reg.addEventListener('updatefound',()=>watch(reg.installing));
     const check=()=>{if(document.visibilityState==='visible')reg.update().catch(()=>{})};
     document.addEventListener('visibilitychange',check);setInterval(check,15*60*1000);
   }).catch(console.warn);
