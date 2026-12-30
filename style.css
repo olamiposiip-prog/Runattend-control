@@ -36,3 +36,12 @@ textarea{font:inherit;width:100%;padding:14px;border:1.5px solid var(--line);bor
 .update-bar span{flex:1 1 100%;font-weight:700}
 .update-bar button{width:auto;margin:0}
 .update-bar .primary{background:var(--gold2);color:var(--navy)}
+
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.switch-row span{display:flex;flex-direction:column}
+.switch-row small{color:var(--muted)}
+input.switch{appearance:none;-webkit-appearance:none;flex:none;width:58px;height:32px;padding:0;margin:0;border:0;border-radius:32px;background:#c3c9d6;position:relative;cursor:pointer}
+input.switch::after{content:'';position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0005;transition:left .15s}
+input.switch:checked{background:#1f9d63}
+input.switch:checked::after{left:29px}
+input.switch:disabled{opacity:.5}
