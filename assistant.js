@@ -18,8 +18,39 @@ async function approve(p){
   else await setStatus(p,'approved');
 }
 
+/* general lookup and editing; runs with the owner's own database permissions */
+const EDIT=['app_settings','universities','faculties','departments','courses','attendance_sessions','profiles','lecturer_courses','student_courses','problem_reports'];
+const READ=[...EDIT,'attendance_records','attendance_attempts','change_history','admin_action_log','identity_verification_requests'];
+const value=v=>v==='null'?null:v;
+function filtered(table,match=[]){
+  let q=supabase.from(table).select('*');
+  for(const m of match){
+    if(m.contains)q=q.ilike(m.column,'%'+m.value+'%');
+    else q=value(m.value)===null?q.is(m.column,null):q.eq(m.column,m.value);
+  }
+  return q;
+}
+const HIDE=['pin','old_data','new_data','scan_checks','scan_profile'];
+const line=r=>Object.entries(r).filter(([k,v])=>v!==null&&k!=='id'&&!k.endsWith('_id')&&!HIDE.includes(k)).map(([k,v])=>k+': '+String(v).slice(0,80)).join(' · ');
+const fields=list=>Object.fromEntries((list||[]).map(x=>[x.column,value(x.value)]));
+
 /* each action returns either {show:[lines]} (read only) or {ask:'what will happen', run} (needs confirmation) */
 const ACTIONS={
+  async read_data(a){if(!READ.includes(a.table))throw new Error('[AI-13] I cannot read that table.');
+    const l=await rows(filtered(a.table,a.match).limit(30));return {show:l.length?[l.length+(l.length===30?' shown (there may be more)':' found'),...l.map(line)]:['Nothing found.']}},
+  async change_data(a){const {table,operation}=a,v=fields(a.values);
+    if(!EDIT.includes(table)||!['insert','update','delete'].includes(operation))throw new Error('[AI-14] That change is not allowed.');
+    if(table==='profiles'&&(operation!=='update'||'role' in v||'id' in v))throw new Error('[AI-15] Use the Accounts tab for that.');
+    if(operation!=='delete'&&!Object.keys(v).length)throw new Error('[AI-16] Say what the new values are.');
+    const text=Object.entries(v).map(([k,x])=>k+' = '+x).join(', ');
+    if(operation==='insert')return {ask:'Add to '+table+': '+text,run:()=>changed(supabase.from(table).insert(v))};
+    if(!a.match?.length&&table!=='app_settings')throw new Error('[AI-17] Say which record to change.');
+    const found=await rows(filtered(table,a.match).limit(21));
+    if(!found.length)return {show:['Nothing matches.']};
+    if(found.length>20)throw new Error('[AI-18] More than 20 records match. Be more specific.');
+    const ids=found.map(r=>r.id),q=()=>supabase.from(table);
+    return {ask:(operation==='delete'?'DELETE ':'Change ('+text+') on ')+found.length+' in '+table+': '+found.map(line).join(' | '),
+      run:()=>changed((operation==='delete'?q().delete():q().update(v)).in('id',ids))}},
   async stats(){const p=await accounts(),s=await rows(supabase.from('attendance_sessions').select('id'));const n=f=>p.filter(f).length;
     return {show:['Students: '+n(x=>x.role==='student'),'Lecturers: '+n(x=>x.role==='lecturer'),'Admins: '+n(x=>x.role==='admin'),'Waiting for approval: '+n(x=>x.status==='pending'),'Sessions: '+s.length]}},
   async list_accounts(a){const l=(await accounts()).filter(p=>(!a.role||p.role===a.role)&&(!a.status||p.status===a.status)&&(!a.name||matches(p.full_name,a.name)));
@@ -61,13 +92,15 @@ const ACTIONS={
 };
 
 export async function assistantTab(area){
+  const history=[];
   const input=h('textarea',{rows:3,placeholder:'e.g. approve all pending lecturers'}),out=h('div');
   const send=button('Send',async()=>{
     const command=input.value.trim();if(!command)return;
     out.replaceChildren(note('Thinking…'));
     try{
-      const {data,error}=await supabase.functions.invoke('owner-assistant',{body:{command}});
+      const {data,error}=await supabase.functions.invoke('owner-assistant',{body:{command,history}});
       if(error)throw error;if(data.error)throw new Error(data.error);
+      history.push(command);if(history.length>4)history.shift();
       out.replaceChildren();
       if(data.text)out.append(note(data.text));
       if(!data.actions.length&&!data.text)out.append(note('I did not understand. Try saying it another way.'));

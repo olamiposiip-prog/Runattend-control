@@ -1,10 +1,10 @@
 const CACHE = 'runattend-shell-owner-__BUILD__';
-const CORE = ['/', '/index.html', '/update.js', '/owner.js', '/assistant.js', '/repos.js', '/common.js', '/style.css', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
+const CORE = ['/', '/index.html', '/update.js', '/owner.js', '/assistant.js', '/repos.js', '/upload.js', '/common.js', '/style.css', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)));
+});
 // a new version waits until the person taps Update
 self.addEventListener('message',e=>{if(e.data==='SKIP_WAITING')self.skipWaiting()});
-});
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('runattend-shell-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
