@@ -69,7 +69,7 @@ export function passwordSheet(){
 }
 export function wireAuthHelpers(){
   addPasswordToggles();
-  $('#forgot').onclick=async()=>{const email=$('#loginForm').email.value.trim();if(!email)return message('#loginMsg','[AUTH-11] Type your email above first.','error');const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:location.origin});message('#loginMsg',error?explain(error):'Check your email for the password reset link.',error?'error':'success')};
+  $('#forgot').onclick=async()=>{const email=$('#loginForm').email.value.trim();if(!email)return message('#loginMsg','[AUTH-11] Type your email above first.','error');const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:(window.WEB_URL||location.origin)});message('#loginMsg',error?explain(error):'Check your email for the password reset link.',error?'error':'success')};
   supabase.auth.onAuthStateChange(event=>{if(event==='PASSWORD_RECOVERY')setTimeout(passwordSheet,300)});
 }
 

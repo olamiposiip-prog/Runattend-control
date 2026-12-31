@@ -1,6 +1,6 @@
 // Shows "A new version is available" and reloads only when the person taps Update.
 export function watchForUpdates(){
-  if(!('serviceWorker' in navigator)||!location.protocol.startsWith('http'))return;
+  if(window.Capacitor?.isNativePlatform?.()||!('serviceWorker' in navigator)||!location.protocol.startsWith('http'))return;
   let asked=false,box;
   const offer=worker=>{
     box?.remove();

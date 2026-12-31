@@ -3,6 +3,7 @@ import {supabase,$,explain,h,when,note,title,field,select,button,rows,changed,sh
 import {assistantTab} from './assistant.js';
 import {reposTab} from './repos.js';
 import {uploadTab} from './upload.js';
+import {updatesTab,healthTab,reportsTab} from './power.js';
 let me=null;
 const names=async t=>Object.fromEntries((await rows(supabase.from(t).select('id,name'))).map(x=>[x.id,x.name]));
 
@@ -110,7 +111,7 @@ async function historyTab(area){
   }):[note('No changes recorded yet.')]));
 }
 
-const TABS={Assistant:assistantTab,Overview:overview,Accounts:accounts,Structure:structure,Sessions:sessions,Settings:settingsTab,History:historyTab,Repositories:reposTab,Upload:uploadTab};
+const TABS={Assistant:assistantTab,Overview:overview,Accounts:accounts,Structure:structure,Sessions:sessions,Settings:settingsTab,History:historyTab,Repositories:reposTab,Upload:uploadTab,Updates:updatesTab,Reports:reportsTab,Health:healthTab};
 async function open(name){
   const area=h('div'),bar=h('div',{className:'tabs'},Object.keys(TABS).map(t=>button(t,()=>open(t),t===name?'primary':'secondary')));
   $('#dashContent').replaceChildren(bar,area);
