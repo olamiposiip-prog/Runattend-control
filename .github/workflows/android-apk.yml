@@ -15,7 +15,7 @@ jobs:
       - name: Make the Android project
         run: |
           mkdir ../build && mkdir ../build/www
-          rsync -a --exclude .git --exclude .github --exclude netlify.toml --exclude README.md --exclude supabase --exclude '*.sql' ./ ../build/www/
+          rsync -a --exclude .git --exclude .github --exclude .well-known --exclude android-native --exclude netlify.toml --exclude README.md --exclude supabase --exclude '*.sql' ./ ../build/www/
           cd ../build
           case "$GITHUB_REPOSITORY" in
             */Runattend-control) NAME="God Control"; ID=com.runattend.control ;;
@@ -23,17 +23,26 @@ jobs:
             *) NAME="RUNATTEND"; ID=com.runattend.app ;;
           esac
           npm init -y >/dev/null
-          npm install @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7 @capgo/capacitor-updater@7
+          npm install @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7 @capgo/capacitor-updater@7 \
+            @capacitor/app@7 @capacitor/network@7 @capacitor/splash-screen@7 @capacitor/filesystem@7 @capacitor/share@7 \
+            @capacitor/local-notifications@7 @capacitor/push-notifications@7 @capgo/capacitor-native-biometric@7 \
+            @capacitor-community/bluetooth-le@7 @capacitor-community/keep-awake@7 @capacitor-mlkit/barcode-scanning@7 \
+            @capgo/capacitor-nfc@7 @capacitor-community/contacts@7 capacitor-voice-recorder@7 @capacitor-community/background-geolocation@1
+          npm install -D @capacitor/assets@3
           sed -i "s/__BUILT__/$(date +%s)/" www/native.js
           npx cap init "$NAME" "$ID" --web-dir www
           node -e 'const f="capacitor.config.json",fs=require("fs"),c=JSON.parse(fs.readFileSync(f));c.plugins={CapacitorUpdater:{autoUpdate:false,statsUrl:""}};fs.writeFileSync(f,JSON.stringify(c))'
           npx cap add android
-          for p in ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION CAMERA; do
-            sed -i "s|</manifest>|    <uses-permission android:name=\"android.permission.$p\" />\n</manifest>|" android/app/src/main/AndroidManifest.xml
-          done
-          npx cap sync android
+          bash "$GITHUB_WORKSPACE/android-native/setup.sh"
       - name: Build
-        run: cd ../build/android && ./gradlew assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/"
+        run: |
+          cd ../build/android
+          if ! ./gradlew assembleDebug > gradle.log 2>&1; then
+            cat gradle.log
+            echo "::error::$(grep -E 'error:|What went wrong|^> |Manifest merger|^e: ' -A2 gradle.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          fi
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/"
       - name: Sign with the permanent key (when its secrets exist)
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}

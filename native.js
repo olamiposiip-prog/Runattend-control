@@ -37,3 +37,69 @@
   const run=()=>check().catch(console.warn);
   addEventListener('load',run);document.addEventListener('visibilitychange',run);
 })();
+
+// Android features. The website never runs this.
+(function(){
+  const cap=window.Capacitor;
+  if(!cap||!cap.isNativePlatform||!cap.isNativePlatform())return;
+  const P=cap.Plugins;
+  const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
+  window.RA={
+    async saveFile(name,base64){
+      const f=await P.Filesystem.writeFile({path:name,data:base64,directory:'CACHE'});
+      await P.Share.share({title:name,files:[f.uri]}).catch(e=>{if(!/cancel/i.test(e.message))throw e});
+    },
+    async checkFakeGps(){
+      if(!P.BleAdvertiser)return;
+      const r=await P.BleAdvertiser.fakeGps().catch(()=>null);
+      if(r&&r.fake)throw new Error('[LOC-09] A fake location app seems to be on. Turn it off and try again.');
+    },
+    async scanQr(){
+      const S=P.BarcodeScanner;
+      if(!(await S.isGoogleBarcodeScannerModuleAvailable()).available){
+        await S.installGoogleBarcodeScannerModule();
+        throw new Error('[QR-01] The scanner is being installed. Wait a minute, then tap Scan again.');
+      }
+      const {barcodes}=await S.scan({formats:['QR_CODE']});
+      const text=barcodes[0]&&barcodes[0].rawValue||'';
+      const m=text.match(/(?:code=|^)(\d{6})(?!\d)/);
+      if(!m)throw new Error('[QR-02] That is not a RUNATTEND class code.');
+      return m[1];
+    }
+  };
+  // Android back button: close a sheet, else use the screen's Back button, else leave the app running
+  P.App&&P.App.addListener('backButton',()=>{
+    const sheets=document.querySelectorAll('.overlay');
+    if(sheets.length)return sheets[sheets.length-1].remove();
+    const back=[...document.querySelectorAll('.panel.active button, .panel.active a')].find(b=>/^back/i.test(b.textContent.trim()));
+    if(back)return back.click();
+    P.App.minimizeApp();
+  });
+  // email and class links that open the app
+  const openLink=url=>{try{const u=new URL(url);if(u.origin===window.WEB_URL&&(u.search||u.hash))location.replace('/index.html'+u.search+u.hash)}catch{}};
+  P.App&&P.App.addListener('appUrlOpen',e=>openLink(e.url));
+  P.App&&P.App.getLaunchUrl().then(r=>{if(r&&r.url&&!sessionStorage.getItem('ra-launched')){sessionStorage.setItem('ra-launched','1');openLink(r.url)}});
+
+  addEventListener('load',()=>{
+    const offline=document.createElement('div');offline.className='update-bar';offline.style.bottom='auto';offline.style.top='8px';
+    offline.innerHTML='<span>No internet connection.</span>';
+    const show=s=>{if(s.connected)offline.remove();else document.body.append(offline)};
+    if(P.Network){P.Network.getStatus().then(show);P.Network.addListener('networkStatusChange',show)}
+
+    // fingerprint or face lock, off until the person turns it on
+    const B=P.NativeBiometric;if(!B)return;
+    const verify=()=>B.verifyIdentity({reason:'Unlock RUNATTEND',title:'Unlock RUNATTEND',useFallback:true});
+    B.isAvailable({useFallback:true}).then(({isAvailable})=>{
+      if(!isAvailable)return;
+      const toggle=document.createElement('button');toggle.type='button';toggle.className='secondary';
+      const paint=()=>toggle.textContent='App lock: '+(store.get('ra-lock')==='1'?'On':'Off');paint();
+      toggle.onclick=async()=>{try{await verify();store.set('ra-lock',store.get('ra-lock')==='1'?'0':'1');paint()}catch{}};
+      document.body.append(toggle);
+      if(store.get('ra-lock')!=='1')return;
+      const cover=document.createElement('div');cover.style.cssText='position:fixed;inset:0;z-index:100;background:#081d36;display:flex;align-items:center;justify-content:center';
+      const unlock=document.createElement('button');unlock.type='button';unlock.className='primary';unlock.textContent='Unlock';unlock.style.width='auto';
+      unlock.onclick=()=>verify().then(()=>cover.remove()).catch(()=>{});
+      cover.append(unlock);document.body.append(cover);unlock.onclick();
+    });
+  });
+})();

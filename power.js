@@ -50,7 +50,7 @@ async function all(table,columns){
 export async function reportsTab(area){
   const [students,sessions,records,settings,deps]=await Promise.all([
     all('profiles','id,full_name,matric_number,level,department_id,role,status,created_at'),
-    all('attendance_sessions','id,department_id,level,expires_at'),
+    all('attendance_sessions','id,department_id,level,expires_at,course_code'),
     all('attendance_records','id,session_id,student_id,status'),
     rows(supabase.from('app_settings').select('min_percent').eq('id',1)),
     all('departments','id,name')]);
@@ -65,6 +65,11 @@ export async function reportsTab(area){
   const low=report.filter(r=>r.percent<min);
   const line=r=>r.s.full_name+' ('+r.s.matric_number+', '+(dep[r.s.department_id]||'')+' '+r.s.level+'): '+r.percent+'% ('+r.present+' of '+r.total+')';
   const list=l=>l.map(r=>h('div',{className:'row'},h('small',{textContent:line(r)})));
+  const courses={};sessions.forEach(x=>{const c=courses[x.course_code]??={held:0,marked:0};c.held++;c.marked+=records.filter(r=>r.session_id===x.id&&r.status==='PRESENT').length});
+  const semester=['SEMESTER REPORT','Sessions: '+sessions.length,...Object.entries(courses).sort().map(([code,c])=>code+': '+c.held+' sessions, '+c.marked+' attendances'),
+    ...deps.map(d=>{const g=report.filter(r=>r.s.department_id===d.id);return g.length?d.name+': '+g.length+' students, average '+Math.round(g.reduce((n,r)=>n+r.percent,0)/g.length)+'%':null}).filter(Boolean)];
+  area.append(title('Semester summary'),...semester.slice(1).map(t=>h('small',{textContent:t,style:'display:block'})),
+    button('Copy semester report',async()=>{await navigator.clipboard.writeText(semester.join('\n'));alert('Copied.')},'secondary'));
   area.append(title('Attendance report'),note(sessions.length+' sessions · '+report.length+' students with classes · '+low.length+' below '+min+'%'),
     button('Copy the full report',async()=>{await navigator.clipboard.writeText(report.map(line).join('\n'));alert('Copied.')},'secondary'),
     h('h3',{textContent:'Below '+min+'%'}),...(low.length?list(low):[note('Nobody is below the minimum.')]),

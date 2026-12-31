@@ -118,14 +118,14 @@ async function downloadPdf(s,lecturer){
   await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
   const doc=new window.jspdf.jsPDF();doc.setFontSize(15);doc.text('RUNATTEND - Attendance Sheet',14,16);doc.setFontSize(10);
   doc.text([s.course_code+' - '+s.course_title,'Lecturer: '+lecturer,'Date: '+when(s.starts_at),'Present: '+list.filter(r=>r.present).length+'   Not present: '+list.filter(r=>!r.present).length],14,25);
-  doc.autoTable({startY:46,head:[HEAD],body:sheetRows(list)});doc.save(fileName(s)+'.pdf');
+  doc.autoTable({startY:46,head:[HEAD],body:sheetRows(list)});if(window.RA)await window.RA.saveFile(fileName(s)+'.pdf',doc.output('datauristring').split(',')[1]);else doc.save(fileName(s)+'.pdf');
 }
 async function downloadExcel(s,lecturer){
   const list=await rows(supabase.rpc('session_attendance',{p_session_id:s.id}));
   await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
   const X=window.XLSX,ws=X.utils.aoa_to_sheet([['Course',s.course_code+' - '+s.course_title],['Lecturer',lecturer],['Date',when(s.starts_at)],[],HEAD,...sheetRows(list)]);
   ws['!cols']=[{wch:8},{wch:30},{wch:20},{wch:7},{wch:12},{wch:22},{wch:30}];
-  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Attendance');X.writeFile(wb,fileName(s)+'.xlsx');
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Attendance');if(window.RA)await window.RA.saveFile(fileName(s)+'.xlsx',X.write(wb,{type:'base64',bookType:'xlsx'}));else X.writeFile(wb,fileName(s)+'.xlsx');
 }
 
 /* one session: list, manual marking, downloads */
