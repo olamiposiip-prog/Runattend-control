@@ -3,9 +3,10 @@ export const supabase=createClient('https://exjnnxwnyqbadkumipye.supabase.co','e
 export const $=s=>document.querySelector(s);
 const ERRORS={
  invalid_credentials:'[AUTH-01] Wrong email or password. Check both and try again.',
- email_not_confirmed:'[AUTH-02] Confirm your email first. Open the RUNATTEND confirmation link we sent you.',
+ email_not_confirmed:'[AUTH-02] Confirm your email first. Enter the code we emailed you.',
  user_already_exists:'[AUTH-03] This email is already registered. Log in instead.',
  email_exists:'[AUTH-03] This email is already registered. Log in instead.',
+ otp_expired:'[AUTH-14] That code is wrong or has expired. Send a new code and try again.',
  weak_password:'[AUTH-04] That password is too weak. Use at least 8 characters, mixing letters and numbers.',
  email_address_invalid:'[AUTH-05] That email address is not accepted. Check the spelling or use another.',
  validation_failed:'[AUTH-06] Some details are not in the right format. Check them and try again.',
@@ -67,10 +68,41 @@ export function passwordSheet(){
     }),button('Cancel',()=>s.close(),'secondary'));
   addPasswordToggles(s.box);
 }
+/* email codes: confirm a new account or reset a password without leaving the app */
+let resettingByCode=false;
+export function codeSheet(email,type,onDone){
+  const reset=type==='recovery';
+  const code=h('input',{inputMode:'numeric',autocomplete:'one-time-code',maxLength:10,placeholder:'Code from your email'});
+  const a=h('input',{type:'password',autocomplete:'new-password'}),msg=h('div');
+  let verified=false;
+  const say=(text,kind='error')=>msg.replaceChildren(note(text,kind));
+  const s=sheet(h('h2',{textContent:reset?'Reset password':'Confirm your email'}),h('p',{className:'muted',textContent:'We sent a code to '+email+'. Check Spam too.'}),field('Code',code),reset?field('New password',a):null,msg,
+    button(reset?'Save new password':'Confirm',async()=>{
+      if(reset&&a.value.length<8)return say('[REG-14] Use at least 8 characters.');
+      if(!verified){
+        const token=code.value.replace(/\s/g,'');if(!/^\d{6,10}$/.test(token))return say('[AUTH-13] Type the code from your email.');
+        resettingByCode=reset;
+        const {data,error}=await supabase.auth.verifyOtp({email,token,type});
+        if(error){resettingByCode=false;return say(explain(error))}
+        verified=true;code.disabled=true;s.userId=data.user.id;
+      }
+      if(reset){const {error}=await supabase.auth.updateUser({password:a.value});if(error)return say(explain(error))}
+      resettingByCode=false;s.close();
+      if(reset)alert('Password changed.');
+      if(onDone)await onDone(s.userId);
+    }),
+    button('Send a new code',async()=>{
+      const {error}=reset?await supabase.auth.resetPasswordForEmail(email):await supabase.auth.resend({type:'signup',email});
+      say(error?explain(error):'A new code has been sent.',error?'error':'success');
+    },'secondary'),
+    button('Cancel',()=>{resettingByCode=false;s.close()},'secondary'));
+  addPasswordToggles(s.box);
+}
+
 export function wireAuthHelpers(){
   addPasswordToggles();
-  $('#forgot').onclick=async()=>{const email=$('#loginForm').email.value.trim();if(!email)return message('#loginMsg','[AUTH-11] Type your email above first.','error');const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:(window.WEB_URL||location.origin)});message('#loginMsg',error?explain(error):'Check your email for the password reset link.',error?'error':'success')};
-  supabase.auth.onAuthStateChange(event=>{if(event==='PASSWORD_RECOVERY')setTimeout(passwordSheet,300)});
+  $('#forgot').onclick=async()=>{const email=$('#loginForm').email.value.trim();if(!email)return message('#loginMsg','[AUTH-11] Type your email above first.','error');const {error}=await supabase.auth.resetPasswordForEmail(email);if(error)return message('#loginMsg',explain(error),'error');codeSheet(email,'recovery',()=>location.reload())};
+  supabase.auth.onAuthStateChange(event=>{if(event==='PASSWORD_RECOVERY'&&!resettingByCode)setTimeout(passwordSheet,300)});
 }
 
 /* location */
