@@ -91,6 +91,27 @@ const ACTIONS={
       return 'Session open. PIN: '+pin}}}
 };
 
+/* developer mode: the server proposes file changes; nothing uploads until Confirm */
+const b64=text=>{let s='';for(const b of new TextEncoder().encode(text))s+=String.fromCharCode(b);return btoa(s)};
+async function upload(c,text){
+  const {data,error}=await supabase.functions.invoke('repo-upload',{body:{repo:c.repo,files:[{path:c.path,content:b64(text)}]}});
+  if(error)throw new Error('[UP-09] Could not reach the uploader. Check your internet and try again.');
+  if(data.error)throw new Error(data.error);
+}
+const block=(label,text)=>[h('small',{textContent:label}),h('pre',{textContent:text,style:'white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;font-size:12px'})];
+function changeCard(c){
+  const card=h('div',{className:'row'});
+  const app=c.repo==='Runattend-admin'?'Admin app':'Main app';
+  card.append(h('b',{textContent:(c.before===null?'New file':'Change')+' · '+app+' · '+c.path}),...c.why.map(t=>h('small',{textContent:t})),
+    ...c.edits.flatMap(e=>[...(e.find?block('Remove',e.find):[]),...block('Add',e.replace)]),
+    h('div',{className:'btns'},button('Confirm upload',async()=>{
+      await upload(c,c.after);
+      card.replaceChildren(note('Uploaded '+c.path+' to the '+app+'. Test it now.','success'));
+      if(c.before!==null)card.append(button('Undo',async()=>{await upload(c,c.before);card.replaceChildren(note('Old version of '+c.path+' restored.','success'))},'secondary'));
+    }),button('Cancel',async()=>card.replaceChildren(h('small',{textContent:'Cancelled.'})),'secondary')));
+  return card;
+}
+
 export async function assistantTab(area){
   const history=[];
   const input=h('textarea',{rows:3,placeholder:'e.g. approve all pending lecturers'}),out=h('div');
@@ -116,5 +137,14 @@ export async function assistantTab(area){
       }
     }catch(e){out.replaceChildren(note(explain(e),'error'))}
   });
-  area.append(title('Assistant'),note('Type what you want. Nothing changes until you tap Confirm. Your typed command is sent to Google Gemini, so keep passwords out of it.'),field('Command',input),send,out);
+  const fix=button('Fix or build files',async()=>{
+    const command=input.value.trim();if(!command)return;
+    out.replaceChildren(note('Reading your files. This can take a minute…'));
+    try{
+      const {data,error}=await supabase.functions.invoke('owner-developer',{body:{command}});
+      if(error)throw error;if(data.error)throw new Error(data.error);
+      out.replaceChildren(note(data.text||(data.changes.length?'Check each change below.':'I found nothing to change.')),...data.changes.map(changeCard));
+    }catch(e){out.replaceChildren(note(explain(e),'error'))}
+  },'secondary');
+  area.append(title('Assistant'),note('Type what you want. Nothing changes until you tap Confirm. Your typed command is sent to Google Gemini, so keep passwords out of it. Fix or build files also sends app files and recent problem reports to Gemini.'),field('Command',input),h('div',{className:'btns'},send,fix),out);
 }
