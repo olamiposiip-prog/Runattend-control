@@ -66,6 +66,24 @@ const ACTIONS={
     if(req)await rows(supabase.rpc('review_identity_verification_request',{p_request_id:req.id,p_decision:'reject',p_reason:(a.reason||'')+' (rejected by owner)'}));else await setStatus(p,'rejected')}}},
   async suspend_account(a){const p=await person(a.name);return {ask:'Suspend '+who(p),run:()=>setStatus(p,'suspended')}},
   async restore_account(a){const p=await person(a.name,x=>['suspended','rejected'].includes(x.status));return {ask:'Restore '+who(p),run:()=>setStatus(p,'approved')}},
+  async delete_accounts(a){
+    let l;
+    if(a.which==='named')l=[await person(a.name)];
+    else{
+      if(a.which!=='all'&&!(a.which==='role'&&a.role))throw new Error('[AI-19] Say which accounts to delete.');
+      l=(await accounts()).filter(p=>p.role!=='owner'&&(a.which==='all'||p.role===a.role));
+    }
+    if(!l.length)return {show:['There are no accounts to delete. The owner account is kept.']};
+    return {word:'DELETE',ask:'PERMANENTLY DELETE '+l.length+' account(s). This cannot be undone. Lecturers also lose their class sessions and attendance. Your owner account is kept.',
+      list:l.map(who),run:async()=>{
+        let n=0;
+        for(const p of l){
+          try{await rows(supabase.rpc('delete_account',{p_profile_id:p.id}));n++}
+          catch(e){throw new Error('[AI-20] Deleted '+n+' of '+l.length+', then stopped at '+p.full_name+': '+explain(e))}
+        }
+        return 'Deleted '+n+' account(s).';
+      }}},
+  async change_role(a){const p=await person(a.name);return {ask:'Change '+who(p)+' to '+a.role,run:()=>rows(supabase.rpc('set_account_role',{p_profile_id:p.id,p_role:a.role})).then(()=>'Done.')}},
   async reset_phone(a){const p=await person(a.name,x=>x.role==='student');return {ask:'Let '+who(p)+' use a new phone',run:()=>changed(supabase.from('student_devices').delete().eq('student_id',p.id))}},
   async reset_id_tries(a){const p=await person(a.name,x=>x.role==='student');return {ask:'Give '+who(p)+' 5 new ID scan tries',run:()=>changed(supabase.from('identity_verification_requests').update({attempts:0}).eq('user_id',p.id))}},
   async update_settings(a){const v=Object.fromEntries(Object.entries(a).filter(([k])=>['registration_open','announcement','current_session','precise_radius','wide_radius','min_percent'].includes(k)));
@@ -132,7 +150,10 @@ export async function assistantTab(area){
           const r=await ACTIONS[act.name](act.args||{});
           if(r.show){card.append(...r.show.map(t=>h('small',{textContent:t})));continue}
           const cancel=button('Cancel',async()=>card.replaceChildren(h('small',{textContent:'Cancelled.'})),'secondary');
-          card.append(h('b',{textContent:r.ask}),h('div',{className:'btns'},button('Confirm',async()=>{const done=await r.run();card.replaceChildren(note(typeof done==='string'?done:'Done: '+r.ask,'success'))}),cancel));
+          const typed=r.word?h('input',{placeholder:'Type '+r.word+' to confirm',autocapitalize:'characters'}):null;
+          card.append(h('b',{textContent:r.ask}),...(r.list||[]).map(t=>h('small',{textContent:t,style:'display:block'})),...(typed?[typed]:[]),h('div',{className:'btns'},button('Confirm',async()=>{
+            if(typed&&typed.value.trim().toUpperCase()!==r.word)return alert('Type '+r.word+' to confirm.');
+            const done=await r.run();card.replaceChildren(note(typeof done==='string'?done:'Done: '+r.ask,'success'))}),cancel));
         }catch(e){card.append(note(explain(e),'error'))}
       }
     }catch(e){out.replaceChildren(note(explain(e),'error'))}
