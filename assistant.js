@@ -19,7 +19,7 @@ async function approve(p){
 }
 
 /* general lookup and editing; runs with the owner's own database permissions */
-const EDIT=['app_settings','universities','faculties','departments','courses','attendance_sessions','profiles','lecturer_courses','student_courses','problem_reports'];
+const EDIT=['app_settings','universities','faculties','departments','courses','attendance_sessions','profiles','lecturer_courses','student_courses','problem_reports','announcements','timetable'];
 const READ=[...EDIT,'attendance_records','attendance_attempts','change_history','admin_action_log','identity_verification_requests'];
 const value=v=>v==='null'?null:v;
 function filtered(table,match=[]){
@@ -119,7 +119,7 @@ async function upload(c,text){
 const block=(label,text)=>[h('small',{textContent:label}),h('pre',{textContent:text,style:'white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;font-size:12px'})];
 function changeCard(c){
   const card=h('div',{className:'row'});
-  const app=c.repo==='Runattend-admin'?'Admin app':'Main app';
+  const app=Object.values(APP_IDS).find(x=>x[0]===c.repo)?.[1]||c.repo;
   card.append(h('b',{textContent:(c.before===null?'New file':'Change')+' · '+app+' · '+c.path}),...c.why.map(t=>h('small',{textContent:t})),
     ...c.edits.flatMap(e=>[...(e.find?block('Remove',e.find):[]),...block('Add',e.replace)]),
     h('div',{className:'btns'},button('Confirm upload',async()=>{
@@ -128,6 +128,46 @@ function changeCard(c){
       if(c.before!==null)card.append(button('Undo',async()=>{await upload(c,c.before);card.replaceChildren(note('Old version of '+c.path+' restored.','success'))},'secondary'));
     }),button('Cancel',async()=>card.replaceChildren(h('small',{textContent:'Cancelled.'})),'secondary')));
   return card;
+}
+
+/* updates, builds, class notices and timetable */
+const APP_IDS={main:['Runattend-app','Main app'],admin:['Runattend-admin','Admin app'],control:['Runattend-control','God Control']};
+const appOf=a=>{if(!Object.hasOwn(APP_IDS,a.app))throw new Error('[AI-21] Say which app: main, admin or control.');return APP_IDS[a.app]};
+async function tools(body){
+  const {data,error}=await supabase.functions.invoke('owner-tools',{body});
+  if(error)throw new Error('[OWN-13] Could not reach the server. Check your internet and try again.');
+  if(data.error)throw new Error(data.error);
+  return data;
+}
+const department=async name=>{
+  const all=await rows(supabase.from('departments').select('id,name').eq('active',true));
+  return all.find(x=>x.name.toLowerCase()===String(name).toLowerCase())||one(all,name,'department');
+};
+const myId=async()=>(await supabase.auth.getUser()).data.user.id;
+const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+Object.assign(ACTIONS,{
+  async publish_update(a){const [repo,label]=appOf(a);return {ask:'Publish the latest '+label+' files to every installed copy',run:async()=>{
+    await tools({action:'publish',repo,notes:String(a.message||'')});return 'Published. Installed apps will offer "Update" when next opened.'}}},
+  async build_apk(a){const [repo,label]=appOf(a);return {ask:'Build a new '+label+' APK',run:async()=>{
+    const {link}=await tools({action:'build',repo});return 'Build started. In a few minutes, download it from '+link}}},
+  async health_check(){const {lines}=await tools({action:'health'});return {show:lines.map(l=>(l.ok?'✓ ':'✗ ')+l.text)}},
+  async post_announcement(a){const d=await department(a.department);
+    return {ask:'Send to '+d.name+' '+a.level+' Level ('+a.course_code+'): '+a.message,run:async()=>{
+      await changed(supabase.from('announcements').insert({lecturer_id:await myId(),department_id:d.id,level:a.level,course_code:a.course_code,body:a.message}))}}},
+  async add_timetable(a){const d=await department(a.department);
+    if(!DAYS[a.day-1])throw new Error('[AI-22] Say which day of the week.');
+    return {ask:'Add '+a.course_code+' for '+d.name+' '+a.level+' Level, '+DAYS[a.day-1]+' at '+a.starts+(a.venue?', '+a.venue:''),run:async()=>{
+      await changed(supabase.from('timetable').insert({lecturer_id:await myId(),department_id:d.id,level:a.level,course_code:a.course_code,day:a.day,starts:a.starts,venue:a.venue||null}))}}}
+});
+
+/* ask the developer for file changes and show each one for confirmation */
+async function proposeFiles(command,box){
+  box.replaceChildren(note('Reading your files. This can take a minute…'));
+  try{
+    const {data,error}=await supabase.functions.invoke('owner-developer',{body:{command}});
+    if(error)throw error;if(data.error)throw new Error(data.error);
+    box.replaceChildren(note(data.text||(data.changes.length?'Check each change below.':'I found nothing to change.')),...data.changes.map(changeCard));
+  }catch(e){box.replaceChildren(note(explain(e),'error'))}
 }
 
 export async function assistantTab(area){
@@ -145,6 +185,7 @@ export async function assistantTab(area){
       if(!data.actions.length&&!data.text)out.append(note('I did not understand. Try saying it another way.'));
       for(const act of data.actions){
         const card=h('div',{className:'row'});out.append(card);
+        if(act.name==='fix_files'){await proposeFiles(command,card);continue}
         try{
           if(!Object.hasOwn(ACTIONS,act.name))throw new Error('[AI-09] That action is not available.');
           const r=await ACTIONS[act.name](act.args||{});
@@ -160,12 +201,7 @@ export async function assistantTab(area){
   });
   const fix=button('Fix or build files',async()=>{
     const command=input.value.trim();if(!command)return;
-    out.replaceChildren(note('Reading your files. This can take a minute…'));
-    try{
-      const {data,error}=await supabase.functions.invoke('owner-developer',{body:{command}});
-      if(error)throw error;if(data.error)throw new Error(data.error);
-      out.replaceChildren(note(data.text||(data.changes.length?'Check each change below.':'I found nothing to change.')),...data.changes.map(changeCard));
-    }catch(e){out.replaceChildren(note(explain(e),'error'))}
+    await proposeFiles(command,out);
   },'secondary');
   area.append(title('Assistant'),note('Type what you want. Nothing changes until you tap Confirm. Your typed command is sent to Google Gemini, so keep passwords out of it. Fix or build files also sends app files and recent problem reports to Gemini.'),field('Command',input),h('div',{className:'btns'},send,fix),out);
 }

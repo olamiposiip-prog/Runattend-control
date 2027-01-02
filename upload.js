@@ -1,6 +1,6 @@
 import {supabase,h,note,title,field,select,button} from './common.js';
 
-const APPS=[{id:'Runattend-app',name:'Main app'},{id:'Runattend-admin',name:'Admin app'}];
+const APPS=[{id:'Runattend-app',name:'Main app'},{id:'Runattend-admin',name:'Admin app'},{id:'Runattend-control',name:'God Control'}];
 const base64=file=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]||'');r.onerror=no;r.readAsDataURL(file)});
 
 export async function uploadTab(area){
