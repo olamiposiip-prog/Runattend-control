@@ -103,3 +103,11 @@
     });
   });
 })();
+
+// Refresh button: reloads the screen with the latest information and checks for updates
+addEventListener('load',()=>{
+  const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Refresh';
+  b.style.cssText='display:block;width:auto;margin:8px 12px 8px auto';
+  b.onclick=()=>location.reload();
+  document.body.prepend(b);
+});
