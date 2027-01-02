@@ -17,6 +17,30 @@ function folder(parent, name) {
   const found = parent.getFoldersByName(name);
   return found.hasNext() ? found.next() : parent.createFolder(name);
 }
+// which folder each table goes in
+const FOLDERS = {
+  'Student info': ['student_devices', 'identity_verification_requests', 'id_scan_texts', 'registered_courses', 'student_courses'],
+  'Lecturer info': ['lecturer_courses'],
+  'Attendance': ['attendance_sessions', 'attendance_records', 'attendance_attempts', 'offline_tries', 'excuses'],
+  'Reported problems': ['problem_reports'],
+  'Courses and departments': ['universities', 'faculties', 'departments', 'courses'],
+  'Announcements and timetable': ['announcements', 'timetable'],
+  'Settings': ['app_settings', 'app_releases'],
+  'History': ['change_history', 'admin_action_log'],
+  'Login accounts': ['login_accounts']
+};
+const ROLES = {student: 'Student info', lecturer: 'Lecturer info', admin: 'Admin info', owner: 'Admin info'};
+
+// a spreadsheet copy that opens in Google Sheets; the leading quote stops text being run as a formula
+function csv(rows) {
+  const keys = Object.keys(rows[0]);
+  const cell = v => {
+    let s = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+    if (/^[=+\\-@]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  return [keys.join(',')].concat(rows.map(r => keys.map(k => cell(r[k])).join(','))).join('\\n');
+}
 function backup() {
   const props = PropertiesService.getScriptProperties();
   const started = new Date();
@@ -24,29 +48,42 @@ function backup() {
   const day = Utilities.formatDate(started, zone, 'yyyy-MM-dd');
   const time = Utilities.formatDate(started, zone, 'HHmm');
   const root = folder(DriveApp.getRootFolder(), 'RUNATTEND Backups');
-  const today = folder(root, day);
   const full = props.getProperty('fullDay') !== day;
   const last = props.getProperty('lastRun');
   const since = last ? new Date(new Date(last).getTime() - 10 * 60000).toISOString() : null;
-  const save = (name, data) => today.createFile(time + ' ' + name + '.json', JSON.stringify(data), 'application/json');
+  const dayFolders = {};
+  const into = category => dayFolders[category] || (dayFolders[category] = folder(folder(root, category), day));
+  const save = (category, name, data) => {
+    into(category).createFile(time + ' ' + name + '.json', JSON.stringify(data), 'application/json');
+    if (Array.isArray(data)) into(category).createFile(time + ' ' + name + '.csv', csv(data), 'text/csv');
+  };
+  // a place for the files you add by hand (server functions, signing key)
+  folder(root, 'Server and keys');
 
   call({action: 'tables'}).tables.forEach(t => {
     // once a day everything; every other hour, small tables in full and only new rows of large ones
     const small = t.rows <= 2000;
     if (!full && !small && !t.dated) return;
     const from = full || small ? null : since;
+    const category = Object.keys(FOLDERS).find(f => FOLDERS[f].indexOf(t.name) >= 0) || 'Other';
     for (let offset = 0, part = 1; ; offset += 2000, part++) {
       const rows = call({action: 'page', table: t.name, since: from, offset: offset}).rows;
-      if (rows.length) save(t.name + (from ? ' new' : '') + (part > 1 ? ' part ' + part : ''), rows);
+      const label = (from ? ' new' : '') + (part > 1 ? ' part ' + part : '');
+      if (rows.length && t.name === 'profiles') {
+        Object.keys(ROLES).forEach(role => {
+          const some = rows.filter(r => r.role === role);
+          if (some.length) save(ROLES[role], role + ' accounts' + label, some);
+        });
+      } else if (rows.length) save(category, t.name + label, rows);
       if (rows.length < 2000) break;
     }
   });
   if (full) {
-    save('database structure', call({action: 'page', table: 'database_structure'}).rows);
+    save('Database structure', 'database structure', call({action: 'page', table: 'database_structure'}).rows);
     ['Runattend-app', 'Runattend-admin', 'Runattend-control'].forEach(repo => {
       const r = UrlFetchApp.fetch('https://github.com/olamiposiip-prog/' + repo + '/archive/refs/heads/main.zip', {muteHttpExceptions: true});
       // only works while the repository is public
-      if (r.getResponseCode() === 200) today.createFile(r.getBlob().setName(repo + ' code.zip'));
+      if (r.getResponseCode() === 200) into('App code').createFile(r.getBlob().setName(repo + ' code.zip'));
     });
     props.setProperty('fullDay', day);
   }
@@ -55,10 +92,13 @@ function backup() {
 
   // keep 30 days
   const oldest = Utilities.formatDate(new Date(started.getTime() - 30 * 86400000), zone, 'yyyy-MM-dd');
-  const days = root.getFolders();
-  while (days.hasNext()) {
-    const d = days.next();
-    if (/^\\d{4}-\\d{2}-\\d{2}$/.test(d.getName()) && d.getName() < oldest) d.setTrashed(true);
+  const categories = root.getFolders();
+  while (categories.hasNext()) {
+    const days = categories.next().getFolders();
+    while (days.hasNext()) {
+      const d = days.next();
+      if (/^\\d{4}-\\d{2}-\\d{2}$/.test(d.getName()) && d.getName() < oldest) d.setTrashed(true);
+    }
   }
 }
 // run this one once
