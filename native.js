@@ -16,7 +16,7 @@
   let showing=false;
   async function check(){
     if(showing||document.visibilityState!=='visible')return;
-    const r=await fetch(URL_BASE+'/rest/v1/app_releases?select=version,url,notes&app=eq.'+APP+'&order=version.desc&limit=1',{headers:{apikey:KEY}});
+    const r=await fetch(URL_BASE+'/rest/v1/app_releases?select=version,url,notes,checksum&checksum=not.is.null&app=eq.'+APP+'&order=version.desc&limit=1',{headers:{apikey:KEY}});
     if(!r.ok)return;
     const [latest]=await r.json();
     if(latest&&Number(latest.version)>BUILT)offer(latest);
@@ -29,8 +29,8 @@
     const now=document.createElement('button');now.type='button';now.className='primary';now.textContent='Update';
     now.onclick=async()=>{
       now.disabled=true;now.textContent='Updating…';
-      try{const b=await updater.download({url:release.url,version:String(release.version)});await updater.set({id:b.id});}
-      catch(e){console.warn(e);text.textContent='[UPD-01] The update did not download. Check your internet and try again.';now.disabled=false;now.textContent='Update';}
+      try{const b=await updater.download({url:release.url,version:String(release.version),checksum:release.checksum});await updater.set({id:b.id});}
+      catch(e){console.warn(e);text.textContent='[UPD-01] The update did not install. Send a screenshot of this: '+String(e&&e.message||e).slice(0,160);now.disabled=false;now.textContent='Update';}
     };
     box.append(text,later,now);document.body.append(box);
   }
