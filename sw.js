@@ -1,5 +1,5 @@
 const CACHE = 'runattend-shell-owner-__BUILD__';
-const CORE = ['/', '/index.html', '/update.js','/native.js', '/owner.js', '/assistant.js', '/repos.js', '/upload.js', '/common.js', '/style.css', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
+const CORE = ['/', '/index.html', '/update.js','/native.js', '/owner.js', '/assistant.js', '/repos.js', '/upload.js', '/backup.js', '/common.js', '/style.css', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)));
 });
